@@ -1,15 +1,7 @@
 // No Windows o app desktop não abre console; no modo `serve` reanexamos ao terminal pai.
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
-mod api;
-mod engines;
-mod proc;
-mod state;
-mod transcribe;
-mod whisper;
-mod whisper_model;
-mod window;
-mod ytdlp;
+use capivara::{api, engines, state, transcribe, whisper, window};
 
 use clap::{Parser, Subcommand};
 use std::net::SocketAddr;

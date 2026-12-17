@@ -5,3 +5,6 @@
 *.iss text eol=crlf
 *.ico binary
 *.png binary
+gradlew text eol=lf
+*.jar binary
+*.apk binary

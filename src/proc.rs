@@ -9,6 +9,10 @@ pub fn command(program: impl AsRef<OsStr>) -> Command {
         .env("PYTHONIOENCODING", "utf-8")
         .stdin(std::process::Stdio::null())
         .kill_on_drop(true);
+    // Android: bibliotecas do Python/ffmpeg embutidos, certificados, HOME…
+    if let Some(e) = crate::engines::embedded() {
+        c.envs(e.env.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    }
     #[cfg(windows)]
     {
         // CREATE_NO_WINDOW: não pisca janela de console no Windows.

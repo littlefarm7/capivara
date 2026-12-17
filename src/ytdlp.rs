@@ -1,7 +1,6 @@
 //! Integração com o yt-dlp: preview, download com progresso e legendas.
 
 use crate::engines::{self, Tool};
-use crate::proc;
 use crate::state::{FileOut, Shared};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -9,8 +8,8 @@ use std::path::{Path, PathBuf};
 use tokio::io::{AsyncBufReadExt, BufReader};
 use tokio_util::sync::CancellationToken;
 
-pub fn ytdlp(state: &Shared) -> Result<PathBuf> {
-    engines::find(&state.paths, Tool::YtDlp).context("yt-dlp not found — instale em Motores")
+fn ytdlp(state: &Shared) -> Result<tokio::process::Command> {
+    engines::ytdlp_command(&state.paths)
 }
 
 /// Argumentos comuns: ffmpeg, runtime JS, cookies.
@@ -32,6 +31,9 @@ pub fn base_args(state: &Shared) -> Vec<String> {
     if let Some(deno) = engines::find(&state.paths, Tool::Deno) {
         a.push("--js-runtimes".into());
         a.push(format!("deno:{}", deno.display()));
+    } else if let Some(qjs) = engines::find(&state.paths, Tool::QuickJs) {
+        a.push("--js-runtimes".into());
+        a.push(format!("quickjs:{}", qjs.display()));
     }
     if !s.cookies_file.trim().is_empty() {
         a.push("--cookies".into());
@@ -61,7 +63,7 @@ pub struct Probe {
 }
 
 pub async fn probe_json(state: &Shared, url: &str, flat: bool) -> Result<serde_json::Value> {
-    let bin = ytdlp(state)?;
+    let mut cmd = ytdlp(state)?;
     let mut args = base_args(state);
     args.extend(["-J".into(), "--no-playlist".into()]);
     if flat {
@@ -69,7 +71,7 @@ pub async fn probe_json(state: &Shared, url: &str, flat: bool) -> Result<serde_j
     }
     args.push("--".into());
     args.push(url.into());
-    let out = proc::command(&bin).args(&args).output().await?;
+    let out = cmd.args(&args).output().await?;
     if !out.status.success() {
         bail!("{}", String::from_utf8_lossy(&out.stderr));
     }
@@ -176,8 +178,7 @@ fn fmt_eta(s: f64) -> String {
 
 /// Roda o yt-dlp lendo as linhas de progresso. Retorna os arquivos finais.
 async fn run_with_progress(state: &Shared, id: &str, args: Vec<String>, token: &CancellationToken) -> Result<Vec<PathBuf>> {
-    let bin = ytdlp(state)?;
-    let mut child = proc::command(&bin)
+    let mut child = ytdlp(state)?
         .args(&args)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
@@ -404,7 +405,7 @@ pub fn pick_caption(info: &serde_json::Value, lang: &str) -> Option<(String, boo
 
 /// Baixa a legenda escolhida em VTT e devolve o caminho.
 pub async fn fetch_caption(state: &Shared, url: &str, key: &str, auto: bool, dir: &Path, token: &CancellationToken) -> Result<PathBuf> {
-    let bin = ytdlp(state)?;
+    let mut cmd = ytdlp(state)?;
     let mut a = base_args(state);
     a.extend([
         "--skip-download".into(),
@@ -423,7 +424,7 @@ pub async fn fetch_caption(state: &Shared, url: &str, key: &str, auto: bool, dir
         "--".into(),
         url.into(),
     ]);
-    let fut = proc::command(&bin).args(&a).output();
+    let fut = cmd.args(&a).output();
     let out = tokio::select! {
         o = fut => o?,
         _ = token.cancelled() => bail!("cancelado"),

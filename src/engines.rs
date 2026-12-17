@@ -1,14 +1,60 @@
 //! Localiza e instala os "motores" que o Capivara usa:
 //! - yt-dlp  (extrai mídia de +1800 sites)
 //! - ffmpeg  (junta vídeo+áudio, converte áudio, decodifica para o Whisper)
-//! - deno    (runtime JS que o yt-dlp exige para o YouTube)
+//! - deno    (runtime JS que o yt-dlp exige para o YouTube; no Android, QuickJS)
 //! - modelos Whisper (transcrição local)
+//!
+//! No Android os motores vêm dentro do APK (Python 3 + yt-dlp, ffmpeg, ffprobe e
+//! QuickJS): o app Kotlin registra os caminhos em [`set_embedded`] antes de subir o servidor.
 
 use crate::proc;
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 use std::time::Duration;
+
+/// Motores embutidos pelo app hospedeiro (Android).
+#[derive(Clone, Debug, Default)]
+pub struct Embedded {
+    /// Interpretador Python que roda o yt-dlp (que então é um "zipapp", não um executável).
+    pub python: Option<PathBuf>,
+    /// yt-dlp que veio no APK (usado se o usuário ainda não atualizou).
+    pub ytdlp: Option<PathBuf>,
+    /// Variáveis de ambiente extras para os processos filhos (LD_LIBRARY_PATH, PYTHONHOME…).
+    pub env: Vec<(String, String)>,
+}
+
+static EMBEDDED: OnceLock<Embedded> = OnceLock::new();
+
+pub fn set_embedded(e: Embedded) {
+    let _ = EMBEDDED.set(e);
+}
+
+pub fn embedded() -> Option<&'static Embedded> {
+    EMBEDDED.get()
+}
+
+/// Python que deve rodar o yt-dlp, se o yt-dlp for um zipapp (Android, ou `CAPIVARA_PYTHON`).
+pub fn python() -> Option<PathBuf> {
+    if let Some(p) = embedded().and_then(|e| e.python.clone()) {
+        return Some(p);
+    }
+    std::env::var_os("CAPIVARA_PYTHON").map(PathBuf::from).filter(|p| p.is_file())
+}
+
+/// Monta o comando do yt-dlp (direto, ou `python yt-dlp` no Android).
+pub fn ytdlp_command(paths: &Paths) -> Result<tokio::process::Command> {
+    let bin = find(paths, Tool::YtDlp).context("yt-dlp not found — instale em Motores")?;
+    Ok(match python() {
+        Some(py) => {
+            let mut c = proc::command(py);
+            c.arg(bin);
+            c
+        }
+        None => proc::command(bin),
+    })
+}
 
 pub const EXE: &str = std::env::consts::EXE_SUFFIX;
 
@@ -55,6 +101,13 @@ pub enum Tool {
     YtDlp,
     Ffmpeg,
     Deno,
+    /// Runtime JS alternativo ao deno (o deno não tem build para Android).
+    QuickJs,
+}
+
+/// Motores mostrados na tela "Motores" desta plataforma.
+pub fn tools() -> &'static [Tool] {
+    if cfg!(target_os = "android") { &[Tool::YtDlp, Tool::Ffmpeg, Tool::QuickJs] } else { &[Tool::YtDlp, Tool::Ffmpeg, Tool::Deno] }
 }
 
 impl Tool {
@@ -63,6 +116,14 @@ impl Tool {
             Tool::YtDlp => "yt-dlp",
             Tool::Ffmpeg => "ffmpeg",
             Tool::Deno => "deno",
+            Tool::QuickJs => "qjs",
+        }
+    }
+    /// Nome mostrado na interface.
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::QuickJs => "quickjs",
+            t => t.bin(),
         }
     }
     fn env(self) -> &'static str {
@@ -70,6 +131,7 @@ impl Tool {
             Tool::YtDlp => "CAPIVARA_YTDLP",
             Tool::Ffmpeg => "CAPIVARA_FFMPEG",
             Tool::Deno => "CAPIVARA_DENO",
+            Tool::QuickJs => "CAPIVARA_QJS",
         }
     }
 }
@@ -84,6 +146,11 @@ pub fn find(paths: &Paths, tool: Tool) -> Option<PathBuf> {
     }
     let name = format!("{}{}", tool.bin(), EXE);
     let mut candidates = vec![paths.tools.join(&name)];
+    if tool == Tool::YtDlp {
+        if let Some(p) = embedded().and_then(|e| e.ytdlp.clone()) {
+            candidates.push(p);
+        }
+    }
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
             candidates.push(dir.join(&name));
@@ -137,11 +204,21 @@ pub fn model_installed(paths: &Paths, name: &str) -> bool {
 }
 
 pub async fn version(tool: Tool, path: &Path) -> Option<String> {
+    if tool == Tool::QuickJs {
+        // qjs não tem --version; basta existir.
+        return Some("QuickJS".into());
+    }
     let arg = match tool {
         Tool::YtDlp | Tool::Deno => "--version",
         _ => "-version",
     };
-    let out = tokio::time::timeout(Duration::from_secs(20), proc::output(path, &[arg])).await.ok()?.ok()?;
+    let fut = async {
+        match (tool, python()) {
+            (Tool::YtDlp, Some(py)) => proc::output(py, &[&path.display().to_string(), arg]).await,
+            _ => proc::output(path, &[arg]).await,
+        }
+    };
+    let out = tokio::time::timeout(Duration::from_secs(30), fut).await.ok()?.ok()?;
     let line = out.lines().next()?.trim().to_string();
     Some(match tool {
         Tool::Ffmpeg => line
@@ -156,14 +233,14 @@ pub async fn version(tool: Tool, path: &Path) -> Option<String> {
 
 pub async fn status(paths: &Paths) -> (Vec<ToolStatus>, Vec<ModelStatus>) {
     let mut tools = vec![];
-    for t in [Tool::YtDlp, Tool::Ffmpeg, Tool::Deno] {
+    for &t in self::tools() {
         let path = find(paths, t);
         let version = match &path {
             Some(p) => version(t, p).await,
             None => None,
         };
         tools.push(ToolStatus {
-            name: t.bin().into(),
+            name: t.label().into(),
             path: path.map(|p| p.display().to_string()),
             version,
             installable: install_supported(t),
@@ -182,17 +259,23 @@ pub async fn status(paths: &Paths) -> (Vec<ToolStatus>, Vec<ModelStatus>) {
 }
 
 fn install_supported(t: Tool) -> bool {
+    if cfg!(target_os = "android") {
+        // ffmpeg e QuickJS vêm no APK; o yt-dlp pode ser atualizado.
+        return t == Tool::YtDlp;
+    }
     match t {
         Tool::YtDlp => true,
         Tool::Ffmpeg => {
             cfg!(windows) || cfg!(target_os = "macos") || (cfg!(target_os = "linux") && matches!(std::env::consts::ARCH, "x86_64" | "aarch64"))
         }
         Tool::Deno => matches!(std::env::consts::ARCH, "x86_64" | "aarch64"),
+        Tool::QuickJs => false,
     }
 }
 
 // ───────────────────────── download com progresso ─────────────────────────
 
+#[cfg(not(target_os = "android"))]
 async fn content_length(url: &str) -> Option<u64> {
     let out = proc::output("curl", &["-sIL", "--max-time", "30", url]).await.ok()?;
     out.lines()
@@ -205,6 +288,7 @@ async fn content_length(url: &str) -> Option<u64> {
 }
 
 /// Baixa `url` para `dest` usando o curl do sistema (presente no Windows 10+, macOS e Linux).
+#[cfg(not(target_os = "android"))]
 pub async fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(f32, u64)) -> Result<()> {
     let total = content_length(url).await;
     let part = dest.with_extension("part");
@@ -231,6 +315,52 @@ pub async fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(f32, u64)) -
                 progress(p.min(1.0), got);
             }
         }
+    }
+    std::fs::rename(&part, dest)?;
+    Ok(())
+}
+
+/// Android não tem curl: baixa com HTTP próprio (ureq + rustls) numa thread separada.
+#[cfg(target_os = "android")]
+pub async fn fetch(url: &str, dest: &Path, mut progress: impl FnMut(f32, u64)) -> Result<()> {
+    use std::io::{Read, Write};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let part = dest.with_extension("part");
+    let got = Arc::new(AtomicU64::new(0));
+    let total = Arc::new(AtomicU64::new(0));
+    let (g, t, u, p) = (got.clone(), total.clone(), url.to_string(), part.clone());
+    let mut task = tokio::task::spawn_blocking(move || -> Result<()> {
+        let mut resp = ureq::get(&u).header("User-Agent", "Capivara").call().with_context(|| format!("falha ao baixar {u}"))?;
+        if let Some(n) = resp.headers().get("content-length").and_then(|v| v.to_str().ok()).and_then(|v| v.parse::<u64>().ok()) {
+            t.store(n, Ordering::Relaxed);
+        }
+        let mut r = resp.body_mut().as_reader();
+        let mut f = std::fs::File::create(&p)?;
+        let mut buf = vec![0u8; 256 * 1024];
+        loop {
+            let n = r.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            f.write_all(&buf[..n])?;
+            g.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        f.flush()?;
+        Ok(())
+    });
+    let res = loop {
+        tokio::select! {
+            r = &mut task => break r?,
+            _ = tokio::time::sleep(Duration::from_millis(400)) => {
+                let (n, t) = (got.load(Ordering::Relaxed), total.load(Ordering::Relaxed));
+                progress(if t > 0 { (n as f32 / t as f32).min(1.0) } else { -1.0 }, n);
+            }
+        }
+    };
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&part);
+        return Err(e);
     }
     std::fs::rename(&part, dest)?;
     Ok(())
@@ -286,7 +416,10 @@ pub async fn install(paths: &Paths, what: &str, mut progress: impl FnMut(f32, St
     let tools = &paths.tools;
     match what {
         "yt-dlp" => {
-            let asset = if cfg!(windows) {
+            let asset = if python().is_some() {
+                // zipapp: roda em qualquer sistema com Python (Android).
+                "yt-dlp"
+            } else if cfg!(windows) {
                 "yt-dlp.exe"
             } else if cfg!(target_os = "macos") {
                 "yt-dlp_macos"
@@ -321,6 +454,7 @@ pub async fn install(paths: &Paths, what: &str, mut progress: impl FnMut(f32, St
             make_exec(&p)?;
             Ok(p.display().to_string())
         }
+        "ffmpeg" if cfg!(target_os = "android") => bail!("no Android o ffmpeg já vem dentro do app"),
         "ffmpeg" => install_ffmpeg(paths, &mut progress).await,
         m if m.starts_with("model:") => {
             let name = &m[6..];

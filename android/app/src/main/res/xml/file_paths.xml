@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <external-path name="externo" path="." />
+    <external-files-path name="app_externo" path="." />
+    <files-path name="interno" path="." />
+    <cache-path name="cache" path="." />
+</paths>

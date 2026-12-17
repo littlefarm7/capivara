@@ -363,3 +363,9 @@ h3 { font-weight: 800; margin: 18px 0 6px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* App Android: login nas contas dentro de Ajustes */
+.android-login { display: grid; gap: 8px; padding: 12px; border: 3px solid var(--ink, #111); border-radius: 14px; background: var(--card, #fff); }
+.android-login .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.android-login #btn-logout-all { justify-self: start; }
+.is-android button.tag { cursor: pointer; font: inherit; }

@@ -218,7 +218,20 @@
       <label>Pasta de destino
         <input name="output_dir" class="input" required>
       </label>
-      <label>Cookies do navegador <small>(para Stories, conteúdo privado ou com idade)</small>
+      <div class="android-login" id="android-login" hidden>
+        <strong>Entrar nas suas contas</strong> <small class="muted">(para Stories, Reels privados e conteúdo com idade)</small>
+        <div class="chips">
+          <button type="button" class="btn btn-sm" data-login="instagram">Instagram</button>
+          <button type="button" class="btn btn-sm" data-login="tiktok">TikTok</button>
+          <button type="button" class="btn btn-sm" data-login="facebook">Facebook</button>
+          <button type="button" class="btn btn-sm" data-login="x">X</button>
+          <button type="button" class="btn btn-sm" data-login="youtube">YouTube</button>
+          <button type="button" class="btn btn-sm" data-login="reddit">Reddit</button>
+        </div>
+        <small class="muted" id="android-login-state"></small>
+        <button type="button" class="btn btn-sm" id="btn-logout-all">Sair de todas as contas</button>
+      </div>
+      <label id="row-cookies-browser">Cookies do navegador <small>(para Stories, conteúdo privado ou com idade)</small>
         <select name="cookies_browser" class="select">
           <option value="">Nenhum</option>
           <option value="chrome">Chrome</option>
@@ -231,7 +244,7 @@
           <option value="safari">Safari</option>
         </select>
       </label>
-      <label>…ou arquivo cookies.txt <small>(caminho no computador)</small>
+      <label id="row-cookies-file">…ou arquivo cookies.txt <small id="cookies-file-hint">(caminho no computador)</small>
         <input name="cookies_file" class="input" placeholder="C:\caminho\cookies.txt">
       </label>
       <div class="form-row">

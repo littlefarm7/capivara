@@ -54,6 +54,10 @@ const S = {
   trJob: null,
 };
 
+// App Android: ponte com o Kotlin (abrir/compartilhar, login, área de transferência…)
+const AND = window.CapivaraAndroid || null;
+const isAndroid = () => S.info.mode === 'android';
+
 // ───────────────────────── API ─────────────────────────
 async function api(path, { method = 'GET', body, form } = {}) {
   const opt = { method, headers: {}, credentials: 'same-origin' };
@@ -64,6 +68,10 @@ async function api(path, { method = 'GET', body, form } = {}) {
   if (r.status === 204) return null;
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || `erro ${r.status}`);
+  // Android: tarefa nova → serviço em primeiro plano (continua com a tela desligada).
+  if (AND && method === 'POST' && /^\/api\/(download|transcribe|engines\/install|jobs\/[^/]+\/retry)/.test(path)) {
+    try { AND.jobStarted(); } catch {}
+  }
   return data;
 }
 
@@ -296,14 +304,19 @@ function jobHTML(j) {
     if (j.status === 'done' && j.files?.length) {
       const f = j.files.find((x) => /\.(mp4|mkv|webm|mp3|m4a|opus|wav|flac|txt)$/i.test(x.name)) || j.files[0];
       const idx = j.files.indexOf(f);
-      actions += `<a class="btn btn-sm" style="--c:var(--green);color:#111" href="/api/files/${j.id}/${idx}" download title="${esc(f.name)}">⬇ Salvar${j.files.length > 1 && j.kind !== 'transcript' ? ` (${j.files.length})` : ''}</a>`;
+      if (isAndroid()) {
+        actions += `<button class="btn btn-sm" style="--c:var(--green);color:#111" data-act="open" data-idx="${idx}" title="${esc(f.name)}">▶ Abrir</button>`;
+        actions += `<button class="btn btn-sm" data-act="share" data-idx="${idx}">↗ Enviar</button>`;
+      } else actions += `<a class="btn btn-sm" style="--c:var(--green);color:#111" href="/api/files/${j.id}/${idx}" download title="${esc(f.name)}">⬇ Salvar${j.files.length > 1 && j.kind !== 'transcript' ? ` (${j.files.length})` : ''}</a>`;
       if (S.info.mode === 'desktop') actions += `<button class="btn btn-sm" data-act="reveal">📂 Pasta</button>`;
     }
     if ((j.status === 'error' || j.status === 'canceled') && j.url) actions += `<button class="btn btn-sm" style="--c:var(--yellow);color:#111" data-act="retry">↻ De novo</button>`;
     actions += `<button class="btn btn-sm" data-act="remove">Remover</button>`;
   }
   const fileList = j.status === 'done' && j.files?.length > 1 && j.kind !== 'transcript'
-    ? `<div class="job-tags" style="margin-top:8px">${j.files.map((f, i) => `<a class="tag" href="/api/files/${j.id}/${i}" download>${esc(f.name.slice(0, 40))} · ${fmtSize(f.size)}</a>`).join('')}</div>`
+    ? `<div class="job-tags" style="margin-top:8px">${j.files.map((f, i) => isAndroid()
+      ? `<button class="tag" data-act="open" data-idx="${i}">${esc(f.name.slice(0, 40))} · ${fmtSize(f.size)}</button>`
+      : `<a class="tag" href="/api/files/${j.id}/${i}" download>${esc(f.name.slice(0, 40))} · ${fmtSize(f.size)}</a>`).join('')}</div>`
     : '';
   const size = j.status === 'done' && j.files?.length === 1 ? ` · ${fmtSize(j.files[0].size)}` : '';
   return `
@@ -372,6 +385,8 @@ $('#jobs').addEventListener('click', async (e) => {
       await api(`/api/jobs/${id}/retry`, { method: 'POST' });
     } else if (act === 'reveal') {
       await api('/api/reveal/' + id, { method: 'POST' });
+    } else if (act === 'open' || act === 'share') {
+      await api(`/api/reveal/${id}?idx=${b.dataset.idx || 0}&share=${act === 'share'}`, { method: 'POST' });
     } else if (act === 'view') {
       openTranscript(id);
     }
@@ -404,7 +419,9 @@ async function openTranscript(id) {
   S.trJob = j;
   $('#tr-title').textContent = j.title || 'Transcrição';
   $('#tr-meta').textContent = [j.language, j.segments?.length ? `${j.segments.length} trechos` : '', j.segments?.length ? fmtDur(j.segments.at(-1).end) : ''].filter(Boolean).join(' · ');
-  $('#tr-files').innerHTML = (j.files || []).map((f, i) => `<a class="btn btn-sm" href="/api/files/${j.id}/${i}" download>${esc(f.name.split('.').pop().toUpperCase())}</a>`).join('');
+  $('#tr-files').innerHTML = (j.files || []).map((f, i) => isAndroid()
+    ? `<button class="btn btn-sm" data-tr-share="${i}" title="Enviar">↗ ${esc(f.name.split('.').pop().toUpperCase())}</button>`
+    : `<a class="btn btn-sm" href="/api/files/${j.id}/${i}" download>${esc(f.name.split('.').pop().toUpperCase())}</a>`).join('');
   $('#tr-search').value = '';
   renderTranscript();
   $('#dlg-transcript').showModal();
@@ -433,6 +450,10 @@ function renderTranscript() {
 
 $('#tr-search').addEventListener('input', renderTranscript);
 $('#tr-times').addEventListener('click', (e) => { e.currentTarget.classList.toggle('is-on'); renderTranscript(); });
+$('#tr-files').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-tr-share]');
+  if (b && S.trJob) api(`/api/reveal/${S.trJob.id}?idx=${b.dataset.trShare}&share=true`, { method: 'POST' }).catch((err) => toast(err.message, 'err'));
+});
 $('#tr-copy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(S.trJob?.transcript || ''); toast('Copiado!', 'ok', 1500); }
   catch { const r = document.createRange(); r.selectNodeContents($('#tr-body')); getSelection().removeAllRanges(); getSelection().addRange(r); document.execCommand('copy'); toast('Copiado!', 'ok', 1500); }
@@ -465,6 +486,7 @@ const ENGINE_INFO = {
   'yt-dlp': ['YT', 'Baixa de +1800 sites'],
   ffmpeg: ['FF', 'Junta vídeo e áudio, converte formatos'],
   deno: ['JS', 'Necessário para o YouTube funcionar'],
+  quickjs: ['JS', 'Necessário para o YouTube funcionar (vem no app)'],
 };
 
 function renderEngines() {
@@ -591,7 +613,7 @@ $('#btn-go').addEventListener('click', go);
 $('#btn-clear').addEventListener('click', () => { urlInput.value = ''; onUrlChange(); urlInput.focus(); });
 $('#btn-paste').addEventListener('click', async () => {
   try {
-    const t = await navigator.clipboard.readText();
+    const t = AND ? AND.clipboard() : await navigator.clipboard.readText();
     const u = extractUrl(t);
     if (!u) return toast('Não achei link na área de transferência', 'err');
     urlInput.value = u;
@@ -640,8 +662,9 @@ async function boot() {
   $('#ver').textContent = 'v' + S.info.version + (S.info.portable ? ' · portátil' : '');
   if (S.info.auth_required && !S.info.authed) return showLogin();
   const desktop = S.info.mode === 'desktop';
-  $('#btn-quit').hidden = !desktop;
+  $('#btn-quit').hidden = !desktop && !isAndroid();
   $('#btn-open-folder').hidden = !desktop;
+  if (isAndroid()) setupAndroid();
   await loadSettings();
   await loadEngines();
   await loadJobs();
@@ -651,11 +674,56 @@ async function boot() {
   const shared = extractUrl(qs.get('url') || qs.get('text') || qs.get('title'));
   if (shared) { urlInput.value = shared; history.replaceState(null, '', '/'); }
   onUrlChange();
-  if ('Notification' in window && Notification.permission === 'default') {
+  if (!AND && 'Notification' in window && Notification.permission === 'default') {
     document.addEventListener('click', () => Notification.requestPermission().catch(() => {}), { once: true });
   }
   if ('serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('/sw.js').catch(() => {});
 }
+
+// ───────────────────────── Android ─────────────────────────
+function setupAndroid() {
+  document.documentElement.classList.add('is-android');
+  $('#row-cookies-browser').hidden = true;
+  $('#android-login').hidden = !AND;
+  $('#cookies-file-hint').textContent = '(preenchido ao entrar numa conta acima)';
+  $('[name=cookies_file]').placeholder = '';
+  $('#android-login-state').textContent = S.settings?.cookies_file ? '✔ Sessões salvas — o Capivara usa elas nos downloads.' : 'Nenhuma conta conectada.';
+}
+
+$('#android-login').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-login]');
+  if (b && AND) AND.login(b.dataset.login);
+});
+$('#btn-logout-all').addEventListener('click', () => AND?.logoutAll());
+
+/** Link recebido pelo menu "Compartilhar" do Android. */
+window.capivaraShared = (u) => {
+  const url = extractUrl(u);
+  if (!url) return;
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  urlInput.value = url;
+  onUrlChange();
+  scrollTo({ top: 0, behavior: 'smooth' });
+};
+
+/** Login concluído: usa o cookies.txt gerado (path vazio = saiu das contas). */
+window.capivaraCookies = async (path) => {
+  try {
+    S.settings = await api('/api/settings', { method: 'POST', body: { ...S.settings, cookies_file: path, cookies_browser: '' } });
+    const f = $('#settings-form');
+    f.elements.cookies_file.value = path;
+    toast(path ? 'Conta conectada! 🦫' : 'Contas desconectadas', 'ok', 2200);
+    setupAndroid();
+    onUrlChange();
+  } catch (e) { toast(e.message, 'err'); }
+};
+
+/** Botão "voltar" do Android: fecha o que estiver aberto. */
+window.capivaraBack = () => {
+  const open = [...document.querySelectorAll('dialog[open]')];
+  if (open.length) { open.at(-1).close(); return true; }
+  return false;
+};
 
 bindChips();
 setMode(S.mode);

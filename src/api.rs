@@ -7,7 +7,7 @@ use crate::ytdlp::{self, DownloadOpts};
 use axum::{
     Json, Router,
     body::Body,
-    extract::{DefaultBodyLimit, Multipart, Path, Request, State},
+    extract::{DefaultBodyLimit, Multipart, Path, Query, Request, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     middleware::{self, Next},
     response::{
@@ -119,7 +119,7 @@ async fn info(State(st): State<Shared>, headers: HeaderMap) -> Json<Value> {
     Json(json!({
         "app": "capivara",
         "version": env!("CARGO_PKG_VERSION"),
-        "mode": if st.desktop { "desktop" } else { "server" },
+        "mode": if cfg!(target_os = "android") { "android" } else if st.desktop { "desktop" } else { "server" },
         "portable": engines::is_portable(),
         "os": std::env::consts::OS,
         "arch": std::env::consts::ARCH,
@@ -183,7 +183,10 @@ async fn get_settings(State(st): State<Shared>) -> Json<Settings> {
 }
 
 async fn set_settings(State(st): State<Shared>, Json(s): Json<Settings>) -> ApiResult<Json<Settings>> {
-    if !st.desktop && s.output_dir != st.settings().output_dir {
+    if cfg!(target_os = "android") {
+        // No celular a pasta é do próprio aparelho: cria se não existir.
+        std::fs::create_dir_all(&s.output_dir).map_err(|e| err(StatusCode::BAD_REQUEST, format!("não consegui usar essa pasta: {e}")))?;
+    } else if !st.desktop && s.output_dir != st.settings().output_dir {
         // No modo servidor a pasta é do servidor; só aceitamos mudar se existir.
         if !std::path::Path::new(&s.output_dir).is_dir() {
             return Err(err(StatusCode::BAD_REQUEST, "pasta não existe no servidor"));
@@ -365,6 +368,7 @@ async fn file(State(st): State<Shared>, Path((id, idx)): Path<(String, usize)>) 
     Ok(resp)
 }
 
+#[allow(unused_variables)]
 fn reveal_path(p: &std::path::Path) {
     #[cfg(windows)]
     {
@@ -374,17 +378,32 @@ fn reveal_path(p: &std::path::Path) {
     {
         let _ = std::process::Command::new("open").arg("-R").arg(p).spawn();
     }
-    #[cfg(all(unix, not(target_os = "macos")))]
+    #[cfg(all(unix, not(target_os = "macos"), not(target_os = "android")))]
     {
         let _ = open::that_detached(p.parent().unwrap_or(p));
     }
 }
 
-async fn reveal(State(st): State<Shared>, Path(id): Path<String>) -> ApiResult<StatusCode> {
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct RevealQ {
+    /// índice do arquivo da tarefa
+    idx: usize,
+    /// Android: compartilhar em vez de abrir
+    share: bool,
+}
+
+async fn reveal(State(st): State<Shared>, Path(id): Path<String>, Query(q): Query<RevealQ>) -> ApiResult<StatusCode> {
+    // Android: abre/compartilha o arquivo com outro app (player, galeria, WhatsApp…).
+    if let Some(h) = crate::host::get() {
+        let f = job_file(&st, &id, q.idx).ok_or_else(|| err(StatusCode::NOT_FOUND, "arquivo não existe"))?;
+        h.open(&f.path, q.share);
+        return Ok(StatusCode::NO_CONTENT);
+    }
     if !st.desktop {
         return Err(err(StatusCode::FORBIDDEN, "só no app desktop"));
     }
-    let f = job_file(&st, &id, 0).ok_or_else(|| err(StatusCode::NOT_FOUND, "arquivo não existe"))?;
+    let f = job_file(&st, &id, q.idx).ok_or_else(|| err(StatusCode::NOT_FOUND, "arquivo não existe"))?;
     reveal_path(&f.path);
     Ok(StatusCode::NO_CONTENT)
 }
@@ -393,12 +412,15 @@ async fn open_output(State(st): State<Shared>) -> ApiResult<StatusCode> {
     if !st.desktop {
         return Err(err(StatusCode::FORBIDDEN, "só no app desktop"));
     }
+    #[cfg(not(target_os = "android"))]
     let _ = open::that_detached(st.output_dir());
     Ok(StatusCode::NO_CONTENT)
 }
 
 async fn quit(State(st): State<Shared>) -> StatusCode {
-    if st.desktop {
+    if let Some(h) = crate::host::get() {
+        h.quit();
+    } else if st.desktop {
         st.shutdown.cancel();
     }
     StatusCode::NO_CONTENT

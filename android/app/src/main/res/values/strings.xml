@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Capivara</string>
+    <string name="share_label">Baixar com Capivara</string>
+    <string name="share_transcribe_label">Transcrever com Capivara</string>
+    <string name="login_title">Entrar para baixar</string>
+    <string name="preparing">Preparando os motores…</string>
+    <string name="preparing_first">Primeira abertura: descompactando Python, yt-dlp e ffmpeg (leva alguns segundos).</string>
+    <string name="channel_jobs">Tarefas em andamento</string>
+    <string name="channel_done">Tarefas concluídas</string>
+</resources>

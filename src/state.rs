@@ -23,9 +23,13 @@ pub struct Settings {
     pub max_parallel: usize,
 }
 
+/// Pasta de saída padrão definida pelo app hospedeiro (Android: Download/Capivara).
+pub static DEFAULT_OUTPUT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+
 impl Default for Settings {
     fn default() -> Self {
         let out = match std::env::var("CAPIVARA_OUTPUT") {
+            _ if DEFAULT_OUTPUT.get().is_some() => DEFAULT_OUTPUT.get().unwrap().clone(),
             Ok(p) if !p.is_empty() => PathBuf::from(p),
             _ => dirs::download_dir()
                 .or_else(dirs::home_dir)
@@ -213,6 +217,15 @@ impl AppState {
     /// Marca fim da tarefa (sucesso, erro ou cancelamento).
     pub fn finish(&self, id: &str, res: anyhow::Result<()>, token: &CancellationToken) {
         self.cancels.lock().unwrap().remove(id);
+        if res.is_ok() {
+            if let (Some(h), Some(j)) = (crate::host::get(), self.get(id)) {
+                if j.kind != "setup" {
+                    for f in &j.files {
+                        h.file_ready(&f.path);
+                    }
+                }
+            }
+        }
         match res {
             Ok(()) => self.update(id, |j| {
                 j.status = "done".into();
