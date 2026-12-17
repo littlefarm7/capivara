@@ -1,6 +1,6 @@
 [package]
 name = "capivara"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 description = "Capivara — baixa vídeos, áudios e transcreve (YouTube, Shorts, TikTok, Reels, Stories e +1800 sites)"
 license = "MIT"

@@ -95,6 +95,7 @@ jobs:
     needs: [linux-appimage, windows, macos, android]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -102,4 +103,6 @@ jobs:
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
+          name: Capivara ${{ inputs.tag || github.ref_name }}
+          body_path: packaging/release-notes.md
           files: dist/*

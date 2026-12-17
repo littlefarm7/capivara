@@ -6,7 +6,8 @@ name: android
 #
 # Assinatura (opcional, recomendada para atualizar o app sem desinstalar):
 #   secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD.
-#   Sem eles, o APK sai assinado com uma chave de debug descartável.
+#   Sem eles, o APK sai assinado com a chave pública android/app/capivara-public.keystore
+#   (sempre a mesma, então o app atualiza por cima).
 
 on:
   push:
@@ -25,7 +26,7 @@ jobs:
           java-version: "17"
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android,i686-linux-android
       - uses: Swatinem/rust-cache@v2
         with:
           key: android
@@ -52,9 +53,11 @@ jobs:
           V=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
           mkdir -p dist
           O=android/app/build/outputs/apk/release
-          cp $O/app-arm64-v8a-release.apk   dist/Capivara-$V-android-arm64.apk
-          cp $O/app-x86_64-release.apk      dist/Capivara-$V-android-x86_64.apk
           cp $O/app-universal-release.apk   dist/Capivara-$V-android-universal.apk
+          cp $O/app-arm64-v8a-release.apk   dist/Capivara-$V-android-arm64.apk
+          cp $O/app-armeabi-v7a-release.apk dist/Capivara-$V-android-armv7.apk
+          cp $O/app-x86_64-release.apk      dist/Capivara-$V-android-x86_64.apk
+          cp $O/app-x86-release.apk         dist/Capivara-$V-android-x86.apk
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:

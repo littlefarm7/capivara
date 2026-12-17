@@ -5,3 +5,4 @@
 /app/src/main/jniLibs/*/libcapivara.so
 *.jks
 *.keystore
+!/app/capivara-public.keystore

@@ -10,12 +10,14 @@ val cargoVersion: String = rootDir.resolve("../Cargo.toml").readLines()
     .first { it.startsWith("version") }.substringAfter('"').substringBefore('"')
 val (vMaj, vMin, vPatch) = cargoVersion.split('.').map { it.filter(Char::isDigit).toIntOrNull() ?: 0 }
 
-// ABIs suportadas: celulares (arm64) e emuladores/Chromebooks (x86_64).
-val abis = listOf("arm64-v8a", "x86_64")
+// Todas as arquiteturas Android: celulares 64 bits (arm64) e 32 bits (armeabi-v7a),
+// Chromebooks/emuladores/tablets Intel (x86_64 e x86). Android 7.0+ (limite do Python 3.12 embutido).
+val abis = listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 
 // Assinatura: keystore.properties (ou variáveis CAPIVARA_KEYSTORE_*) → release assinado
-// com a sua chave; sem isso, usa a chave de debug (instala normalmente, mas cada
-// máquina gera uma chave diferente).
+// com a sua chave privada. Sem isso, usa app/capivara-public.keystore: uma chave
+// PÚBLICA (está no repositório, senha "capivara"), que só serve para todo build
+// sair com a mesma assinatura e o app atualizar por cima sem desinstalar.
 val ks = Properties().apply {
     rootDir.resolve("keystore.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
     System.getenv("CAPIVARA_KEYSTORE_FILE")?.let { put("storeFile", it) }
@@ -39,6 +41,12 @@ android {
     }
 
     signingConfigs {
+        create("public") {
+            storeFile = file("capivara-public.keystore")
+            storePassword = "capivara"
+            keyAlias = "capivara"
+            keyPassword = "capivara"
+        }
         if (hasReleaseKey) {
             create("release") {
                 storeFile = file(ks.getProperty("storeFile"))
@@ -50,10 +58,13 @@ android {
     }
 
     buildTypes {
+        debug {
+            signingConfig = signingConfigs.getByName("public")
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("debug")
+            signingConfig = if (hasReleaseKey) signingConfigs.getByName("release") else signingConfigs.getByName("public")
         }
     }
 

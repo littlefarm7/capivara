@@ -26,7 +26,8 @@ Os pacotes ficam na página de **[Releases](../../releases/latest)**:
 | **Windows (portátil)** | `Capivara-x.y.z-windows-x64-portable.zip` | É só extrair e abrir. Já vem com os motores e guarda tudo na própria pasta, então roda até de um pendrive. |
 | **Linux** | `Capivara-x.y.z-x86_64.AppImage` / `-aarch64.AppImage` | `chmod +x` e abrir. |
 | **macOS** | `Capivara-x.y.z-macos.dmg` | Universal: Intel + Apple Silicon. |
-| **Android** | `Capivara-x.y.z-android-arm64.apk` | Quase todo celular. Também há `-x86_64` (emulador/Chromebook) e `-universal`. |
+| **Android (universal)** | `Capivara-x.y.z-android-universal.apk` | Funciona em qualquer Android 7.0 ou mais novo (celular, tablet, Chromebook, TV box). |
+| **Android (menor)** | `-android-arm64.apk` / `-armv7.apk` / `-x86_64.apk` / `-x86.apk` | Mesma coisa, só para um tipo de processador. Na dúvida, use o universal. |
 | **Servidor web** | `ghcr.io/<dono>/capivara` | Imagem Docker. |
 
 > O Windows SmartScreen pode avisar que o app é "desconhecido", porque o executável não tem assinatura digital paga. Clique em **Mais informações → Executar assim mesmo**.
@@ -47,7 +48,7 @@ Na primeira vez, clique em **Instalar tudo ⚡**. O app baixa os motores (yt-dlp
 Os downloads vão para `Downloads/Capivara`. Dá para mudar isso em **Ajustes**.
 
 ### Android
-1. Baixe o `Capivara-x.y.z-android-arm64.apk` no celular e toque nele.
+1. Baixe o `Capivara-x.y.z-android-universal.apk` no celular e toque nele. Precisa de Android 7.0 ou mais novo.
 2. Se o Android pedir, permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos.
 3. Abra o Capivara. Na primeira vez ele descompacta os motores (alguns segundos).
 4. Cole um link, ou use **Compartilhar → Baixar com Capivara** no YouTube, TikTok, Instagram etc.
@@ -99,7 +100,7 @@ cargo build --release          # → target/release/capivara(.exe)
 | **macOS → .app / .dmg** | `bash packaging/macos/build-app.sh` | `dist/Capivara-<v>-macos.dmg` (universal: Intel + Apple Silicon) |
 | **Windows → instalador + portátil** | `.\packaging\windows\build.ps1` (requer [Inno Setup](https://jrsoftware.org/isinfo.php)) | `dist\Capivara-<v>-windows-x64-setup.exe` e `-portable.zip` |
 | **Web → Docker** | `docker build -t capivara .` | imagem `linux/amd64` e `linux/arm64` |
-| **Android → APK** | `cd android && ./gradlew assembleRelease` (requer Android SDK + NDK e `rustup target add aarch64-linux-android x86_64-linux-android`) | `android/app/build/outputs/apk/release/*.apk` |
+| **Android → APK** | `cd android && ./gradlew assembleRelease` (requer Android SDK + NDK e `rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android i686-linux-android`) | `android/app/build/outputs/apk/release/*.apk` |
 
 A AppImage, o .dmg e o portátil do Windows já vêm com yt-dlp, ffmpeg e deno embutidos. Na AppImage e no .dmg, `BUNDLE_ENGINES=0` gera uma versão leve, que baixa os motores no primeiro uso. O instalador do Windows também é leve e oferece baixar os motores durante a instalação.
 
@@ -107,7 +108,7 @@ A AppImage, o .dmg e o portátil do Windows já vêm com yt-dlp, ffmpeg e deno e
 
 **Release automática:** o workflow `.github/workflows/release.yml` compila tudo isso (AppImage x86_64 e aarch64, Windows, macOS universal, Android e Docker multi-arch) sempre que você der push numa tag `v*`. O workflow `android.yml` também gera os APKs a cada push que mexe no código, como artefato.
 
-**Assinatura do APK:** para poder atualizar o app sem desinstalar, use sempre a mesma chave. Crie uma com `keytool -genkeypair -v -keystore capivara.jks -alias capivara -keyalg RSA -keysize 4096 -validity 10000` e cadastre no GitHub os secrets `ANDROID_KEYSTORE_BASE64` (o `.jks` em base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Localmente, use `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sem chave, o APK sai assinado com a chave de debug.
+**Assinatura do APK:** para poder atualizar o app sem desinstalar, use sempre a mesma chave. Crie uma com `keytool -genkeypair -v -keystore capivara.jks -alias capivara -keyalg RSA -keysize 4096 -validity 10000` e cadastre no GitHub os secrets `ANDROID_KEYSTORE_BASE64` (o `.jks` em base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Localmente, use `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sem chave própria, o APK sai assinado com `android/app/capivara-public.keystore`, uma chave **pública** (está no repositório) que só garante que todo build tenha a mesma assinatura. Ao trocar para a sua chave privada, quem já instalou precisa desinstalar uma vez.
 
 > **Windows sem Visual Studio:** esta máquina foi configurada com o toolchain `x86_64-pc-windows-gnullvm` + [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), que dispensa o Visual Studio. Com o toolchain padrão MSVC também funciona.
 

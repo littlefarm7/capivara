@@ -63,7 +63,8 @@ pub fn router(state: Shared) -> Router {
         .route("/sw.js", asset!("../ui/sw.js", "text/javascript; charset=utf-8"))
         .route("/api/login", post(login))
         .merge(api)
-        .layer(DefaultBodyLimit::max(4 * 1024 * 1024 * 1024))
+        // 4 GB em 64 bits; em celulares 32 bits, o máximo que cabe num usize.
+        .layer(DefaultBodyLimit::max(usize::try_from(4u64 << 30).unwrap_or(usize::MAX)))
         .with_state(state)
 }
 

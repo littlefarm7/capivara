@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Compila o núcleo Rust do Capivara como libcapivara.so para Android.
-# Uso: bash build-rust.sh [arm64-v8a] [x86_64] [armeabi-v7a]
+# Uso: bash build-rust.sh [arm64-v8a] [armeabi-v7a] [x86_64] [x86]
 # Precisa do NDK (ANDROID_NDK_HOME, ou ANDROID_HOME/ndk/<versão>).
 set -euo pipefail
 cd "$(dirname "$0")"
@@ -18,13 +18,14 @@ TC="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 [[ -d "$TC" ]] || { echo "toolchain do NDK não encontrado em $TC" >&2; exit 1; }
 
 ABIS=("$@")
-[[ ${#ABIS[@]} -gt 0 ]] || ABIS=(arm64-v8a x86_64)
+[[ ${#ABIS[@]} -gt 0 ]] || ABIS=(arm64-v8a armeabi-v7a x86_64 x86)
 
 for abi in "${ABIS[@]}"; do
   case "$abi" in
     arm64-v8a)   T=aarch64-linux-android;   CLANG=aarch64-linux-android$API-clang ;;
     x86_64)      T=x86_64-linux-android;    CLANG=x86_64-linux-android$API-clang ;;
     armeabi-v7a) T=armv7-linux-androideabi; CLANG=armv7a-linux-androideabi$API-clang ;;
+    x86)         T=i686-linux-android;      CLANG=i686-linux-android$API-clang ;;
     *) echo "ABI desconhecida: $abi" >&2; exit 1 ;;
   esac
   rustup target add "$T" >/dev/null 2>&1 || true
