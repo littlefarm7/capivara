@@ -26,6 +26,7 @@ Os pacotes ficam na página de **[Releases](../../releases/latest)**:
 | **Windows (portátil)** | `Capivara-x.y.z-windows-x64-portable.zip` | É só extrair e abrir. Já vem com os motores e guarda tudo na própria pasta, então roda até de um pendrive. |
 | **Linux** | `Capivara-x.y.z-x86_64.AppImage` / `-aarch64.AppImage` | `chmod +x` e abrir. |
 | **macOS** | `Capivara-x.y.z-macos.dmg` | Universal: Intel + Apple Silicon. |
+| **Android** | `Capivara-x.y.z-android-arm64.apk` | Quase todo celular. Também há `-x86_64` (emulador/Chromebook) e `-universal`. |
 | **Servidor web** | `ghcr.io/<dono>/capivara` | Imagem Docker. |
 
 > O Windows SmartScreen pode avisar que o app é "desconhecido", porque o executável não tem assinatura digital paga. Clique em **Mais informações → Executar assim mesmo**.
@@ -44,6 +45,21 @@ Na primeira vez, clique em **Instalar tudo ⚡**. O app baixa os motores (yt-dlp
 | Linux | `~/.local/share/Capivara` |
 
 Os downloads vão para `Downloads/Capivara`. Dá para mudar isso em **Ajustes**.
+
+### Android
+1. Baixe o `Capivara-x.y.z-android-arm64.apk` no celular e toque nele.
+2. Se o Android pedir, permita **Instalar apps desconhecidos** para o navegador ou gerenciador de arquivos.
+3. Abra o Capivara. Na primeira vez ele descompacta os motores (alguns segundos).
+4. Cole um link, ou use **Compartilhar → Baixar com Capivara** no YouTube, TikTok, Instagram etc.
+
+Tudo roda no próprio celular, inclusive o Whisper. Os motores já vêm dentro do app (Python + yt-dlp, ffmpeg, ffprobe e QuickJS no lugar do deno). Em **Motores** dá para atualizar o yt-dlp e baixar o modelo de transcrição (`tiny` ou `base` são os mais indicados no celular).
+
+| Recurso | No Android |
+|---|---|
+| Arquivos | Vão para `Download/Capivara` e aparecem na galeria. Os botões **▶ Abrir** e **↗ Enviar** abrem ou compartilham cada arquivo. |
+| Segundo plano | Uma notificação mostra o progresso e mantém o download/transcrição rodando com a tela desligada. |
+| Transcrever arquivo | Toque na área de arquivos, ou use **Compartilhar → Transcrever com Capivara** num áudio/vídeo. |
+| Stories e conteúdo com login | Em **Ajustes → Entrar nas suas contas**, faça login no Instagram, TikTok etc. dentro do app. Os cookies ficam só no aparelho. O login do Google (YouTube) pode recusar navegadores embutidos. |
 
 ### Web (celular, tablet, outro PC)
 ```bash
@@ -83,12 +99,15 @@ cargo build --release          # → target/release/capivara(.exe)
 | **macOS → .app / .dmg** | `bash packaging/macos/build-app.sh` | `dist/Capivara-<v>-macos.dmg` (universal: Intel + Apple Silicon) |
 | **Windows → instalador + portátil** | `.\packaging\windows\build.ps1` (requer [Inno Setup](https://jrsoftware.org/isinfo.php)) | `dist\Capivara-<v>-windows-x64-setup.exe` e `-portable.zip` |
 | **Web → Docker** | `docker build -t capivara .` | imagem `linux/amd64` e `linux/arm64` |
+| **Android → APK** | `cd android && ./gradlew assembleRelease` (requer Android SDK + NDK e `rustup target add aarch64-linux-android x86_64-linux-android`) | `android/app/build/outputs/apk/release/*.apk` |
 
 A AppImage, o .dmg e o portátil do Windows já vêm com yt-dlp, ffmpeg e deno embutidos. Na AppImage e no .dmg, `BUNDLE_ENGINES=0` gera uma versão leve, que baixa os motores no primeiro uso. O instalador do Windows também é leve e oferece baixar os motores durante a instalação.
 
 **Modo portátil:** se existir um arquivo chamado `portable` ao lado do executável, o app guarda motores, modelos e configurações em `data\`, na mesma pasta, em vez do perfil do usuário. O ícone do Windows é gerado a partir de `ui/icon.svg` por `packaging\windows\make-icon.ps1`.
 
-**Release automática:** o workflow `.github/workflows/release.yml` compila tudo isso (AppImage x86_64 e aarch64, Windows, macOS universal e Docker multi-arch) sempre que você der push numa tag `v*`.
+**Release automática:** o workflow `.github/workflows/release.yml` compila tudo isso (AppImage x86_64 e aarch64, Windows, macOS universal, Android e Docker multi-arch) sempre que você der push numa tag `v*`. O workflow `android.yml` também gera os APKs a cada push que mexe no código, como artefato.
+
+**Assinatura do APK:** para poder atualizar o app sem desinstalar, use sempre a mesma chave. Crie uma com `keytool -genkeypair -v -keystore capivara.jks -alias capivara -keyalg RSA -keysize 4096 -validity 10000` e cadastre no GitHub os secrets `ANDROID_KEYSTORE_BASE64` (o `.jks` em base64), `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` e `ANDROID_KEY_PASSWORD`. Localmente, use `android/keystore.properties` (`storeFile`, `storePassword`, `keyAlias`, `keyPassword`). Sem chave, o APK sai assinado com a chave de debug.
 
 > **Windows sem Visual Studio:** esta máquina foi configurada com o toolchain `x86_64-pc-windows-gnullvm` + [llvm-mingw](https://github.com/mstorsjo/llvm-mingw), que dispensa o Visual Studio. Com o toolchain padrão MSVC também funciona.
 
@@ -107,7 +126,11 @@ src/
   whisper_model.rs  rede do Whisper com cache KV incremental
   engines.rs        localiza/instala yt-dlp, ffmpeg, deno e modelos
   window.rs         janela desktop (Chromium em modo app)
+  lib.rs            o núcleo como biblioteca (usado pelo binário e pelo Android)
+  android.rs        ponte JNI para o app Android
+  host.rs           avisos para o app nativo (arquivo pronto, abrir, compartilhar)
 ui/                 HTML + CSS + JS puro (embutidos no binário, sem build)
+android/            app Kotlin: WebView com a mesma interface + serviço + login nas contas
 packaging/          AppImage, .app/.dmg, zip do Windows
 ```
 
